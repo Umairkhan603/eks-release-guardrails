@@ -1,0 +1,10 @@
+.terraform/
+*.tfstate*
+*.tfvars*
+*.tfplan
+.env*
+*.pem
+*.log
+backend.tf
+kubeconfig*
+app/status
