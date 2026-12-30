@@ -23,9 +23,12 @@ check() {
   local endpoints response
   endpoints=$(k get endpointslice -l kubernetes.io/service-name=status -o json | jq '[.items[].endpoints[] | select(.conditions.ready==true)] | length')
   test "$endpoints" = 2
-  k port-forward --address 127.0.0.1 service/status 18080:80 &
+  kubectl --context "$profile" -n stockroom port-forward --address 127.0.0.1 service/status 18080:80 &
   pid=$!
-  sleep 2
+  for attempt in {1..20}; do
+    if curl -fsS --max-time 2 http://127.0.0.1:18080/readyz 2>/dev/null | grep -Fxq ready; then break; fi
+    sleep 1
+  done
   kill -0 "$pid"
   response=$(curl -fsS --max-time 8 -w '%{http_code}' http://127.0.0.1:18080/)
   test "$response" = '{"service":"stockroom","status":"ok"}200'
@@ -45,6 +48,8 @@ test -n "$pod"
 sleep 6
 k get pods
 k get events --field-selector "involvedObject.name=$pod" -o json | jq -e 'any(.items[]; .reason=="Unhealthy" and (.message | contains("503")))'
+k get endpointslice -l kubernetes.io/service-name=status -o json | jq -e --arg bad "$pod" 'all(.items[].endpoints[]; .targetRef.name != $bad or .conditions.ready != true)'
+echo "PASS candidate: 503 observed, unready Pod excluded"
 check blocked
 k rollout undo deployment/status
 k rollout status deployment/status --timeout=150s

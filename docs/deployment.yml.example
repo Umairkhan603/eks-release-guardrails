@@ -1,0 +1,40 @@
+# Design review only. This file is outside .github/workflows and cannot run.
+name: Protected infrastructure review
+on:
+  workflow_dispatch:
+    inputs:
+      plan_sha:
+        description: SHA-256 of the approved private plan
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  reviewed-change:
+    if: ${{ false && github.ref == 'refs/heads/main' }}
+    environment: eks-production
+    runs-on: [self-hosted, private-eks]
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
+        with:
+          role-to-assume: ${{ vars.APPROVED_INFRA_ROLE }}
+          aws-region: us-east-1
+          allowed-account-ids: ${{ vars.APPROVED_ACCOUNT }}
+      - name: Apply an independently reviewed private plan
+        env:
+          PLAN_SHA: ${{ inputs.plan_sha }}
+        run: |
+          set -euo pipefail
+          test -n "$PLAN_SHA"
+          # An approved external process must stage these files on a fresh runner.
+          cp /review/backend.tf backend.tf
+          test "$(cat /review/revision)" = "$GITHUB_SHA"
+          test "$(sha256sum /review/approved.tfplan | cut -d' ' -f1)" = "$PLAN_SHA"
+          terraform init -input=false -lockfile=readonly -backend-config=/review/state.s3.tfbackend
+          terraform apply -input=false /review/approved.tfplan
